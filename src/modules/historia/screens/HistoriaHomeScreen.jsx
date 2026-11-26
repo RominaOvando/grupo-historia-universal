@@ -198,7 +198,10 @@ export function HistoriaHomeScreen({ navigation }) {
               ))
             )}
 
-            <Text style={styles.sectionLabel}>HERRAMIENTAS DE HISTORIA</Text>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionLabel}>HERRAMIENTAS DE HISTORIA</Text>
+            </View>
+
             <View style={styles.toolsRow}>
               <PrimaryButton
                 title="📖  Glosario histórico"
@@ -313,6 +316,7 @@ const styles = StyleSheet.create({
   lessonTitle: { color: palette.ink, fontSize: 15, fontWeight: '800' },
   lessonMeta: { color: palette.muted, fontSize: 12 },
   openButton: { minHeight: 40, paddingVertical: 8, paddingHorizontal: 14 },
+  toolsTitle: { marginHorizontal: 20, marginTop: 8, marginBottom: 4 },
   toolsRow: { marginHorizontal: 18, gap: 9, marginTop: 10 },
   toolButton: { alignItems: 'flex-start' },
   footer: { textAlign: 'center', color: palette.muted, fontSize: 12, marginTop: 22 },
