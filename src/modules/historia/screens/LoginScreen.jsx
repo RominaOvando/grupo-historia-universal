@@ -1,81 +1,42 @@
 import { useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
-
 import { login } from '../services/authService';
-import { colors, typography, spacing } from '../../../config/theme';
+import { saveSession } from '../services/sessionService';
+import { PrimaryButton, palette } from '../components/HistoriaUI';
 
 export default function LoginScreen({ navigation }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleLogin = async () => {
     if (!username.trim() || !password) {
-      Alert.alert('Atención', 'Completa tu usuario y contraseña.');
+      setError('Completa tu usuario y contraseña para continuar.');
       return;
     }
 
+    setLoading(true);
+    setError('');
     try {
-      setLoading(true);
-
-      // 1. Conectar con el backend
       const data = await login(username.trim(), password);
-
-      // 2. Comprobar el rol recibido
-      const rol = data?.usuario?.rol?.trim()?.toUpperCase();
-
-      console.log('LOGIN EXITOSO');
-      console.log('ROL DEL USUARIO:', rol);
-
-      if (!data?.token || !data?.usuario) {
-        throw new Error('La respuesta del servidor está incompleta.');
-      }
-
-      if (rol !== 'ESTUDIANTE' && rol !== 'DOCENTE') {
-        throw new Error('El rol del usuario no es válido.');
-      }
-
-      // 3. Guardar token y datos del usuario
-      if (Platform.OS === 'web') {
-        sessionStorage.setItem('virtu_token', data.token);
-        sessionStorage.setItem('virtu_user', JSON.stringify(data.usuario));
-      } else {
-        await SecureStore.setItemAsync('virtu_token', data.token);
-
-        await SecureStore.setItemAsync('virtu_user', JSON.stringify(data.usuario));
-      }
-
-      // 4. Determinar la pantalla según el rol
-      let pantalla;
-
-      if (rol === 'ESTUDIANTE') {
-        pantalla = 'Estudiante';
-      } else {
-        pantalla = 'Docente';
-      }
-
-      console.log('PANTALLA DE DESTINO:', pantalla);
-
-      // 5. Redirigir al usuario
-      navigation.replace(pantalla);
-    } catch (error) {
-      console.error('ERROR EN EL LOGIN:', error);
-
-      Alert.alert(
-        'Error al iniciar sesión',
-        error.message || 'Verifica tus datos e intenta nuevamente.',
-      );
+      const role = data?.usuario?.rol?.trim()?.toUpperCase();
+      if (!data?.token || !data?.usuario)
+        throw new Error('El servidor no devolvió los datos completos de tu sesión.');
+      if (role !== 'ESTUDIANTE' && role !== 'DOCENTE')
+        throw new Error('El rol recibido no está habilitado para VIRTU.');
+      await saveSession(data.token, data.usuario);
+      navigation.replace(role === 'ESTUDIANTE' ? 'Estudiante' : 'Docente');
+    } catch (err) {
+      setError(err.message || 'No se pudo iniciar sesión. Verifica tus datos.');
     } finally {
       setLoading(false);
     }
@@ -83,124 +44,139 @@ export default function LoginScreen({ navigation }) {
 
   return (
     <KeyboardAvoidingView
-      style={styles.container}
+      style={styles.root}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      <View style={styles.card}>
-        <Text style={styles.logo}>VIRTU</Text>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        <View style={styles.brandBlock}>
+          <View style={styles.brandMark}>
+            <Text style={styles.brandMarkText}>V</Text>
+          </View>
+          <Text style={styles.brand}>VIRTU</Text>
+          <Text style={styles.brandCaption}>APRENDER CAMBIA EL MUNDO</Text>
+        </View>
+        <View style={styles.card}>
+          <Text style={styles.eyebrow}>MÓDULO DE HISTORIA</Text>
+          <Text style={styles.title}>Bienvenido de nuevo</Text>
+          <Text style={styles.subtitle}>
+            Inicia sesión para continuar explorando la Historia Universal.
+          </Text>
 
-        <Text style={styles.title}>Bienvenido</Text>
-
-        <Text style={styles.description}>Ingresa tus datos para continuar aprendiendo.</Text>
-
-        <Text style={styles.label}>Usuario</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Escribe tu usuario"
-          value={username}
-          onChangeText={setUsername}
-          autoCapitalize="none"
-          autoCorrect={false}
-          editable={!loading}
-        />
-
-        <Text style={styles.label}>Contraseña</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Escribe tu contraseña"
-          value={password}
-          onChangeText={setPassword}
-          secureTextEntry
-          editable={!loading}
-        />
-
-        <TouchableOpacity
-          style={[styles.button, loading && styles.buttonDisabled]}
-          onPress={handleLogin}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={styles.buttonText}>Iniciar sesión</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+          <Text style={styles.label}>Usuario</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Ej. alumno1"
+            placeholderTextColor="#94A3B8"
+            value={username}
+            onChangeText={setUsername}
+            autoCapitalize="none"
+            autoCorrect={false}
+            editable={!loading}
+            returnKeyType="next"
+          />
+          <Text style={styles.label}>Contraseña</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Ingresa tu contraseña"
+            placeholderTextColor="#94A3B8"
+            value={password}
+            onChangeText={setPassword}
+            secureTextEntry
+            editable={!loading}
+            onSubmitEditing={handleLogin}
+            returnKeyType="go"
+          />
+          {error ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
+          <PrimaryButton
+            title="Iniciar sesión"
+            onPress={handleLogin}
+            loading={loading}
+            style={styles.submit}
+          />
+          <Text style={styles.help}>
+            Accede con las credenciales de prueba asignadas por tu docente.
+          </Text>
+        </View>
+        <Text style={styles.footer}>VIRTU · HISTORIA UNIVERSAL · 2026</Text>
+      </ScrollView>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  root: { flex: 1, backgroundColor: palette.canvas },
+  scroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 22 },
+  brandBlock: { alignItems: 'center', marginBottom: 25 },
+  brandMark: {
+    width: 54,
+    height: 54,
+    borderRadius: 18,
+    backgroundColor: palette.primary,
+    alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
-    backgroundColor: colors.background,
+    shadowColor: palette.primaryDark,
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
   },
-
+  brandMarkText: { color: '#FFFFFF', fontSize: 30, fontWeight: '900' },
+  brand: { color: palette.ink, fontSize: 25, fontWeight: '900', letterSpacing: 3, marginTop: 10 },
+  brandCaption: {
+    color: palette.muted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.8,
+    marginTop: 3,
+  },
   card: {
     width: '100%',
-    maxWidth: 420,
-    alignSelf: 'center',
-  },
-
-  logo: {
-    fontSize: 34,
-    fontWeight: 'bold',
-    color: colors.primary,
-    textAlign: 'center',
-    marginBottom: 20,
-  },
-
-  title: {
-    fontSize: typography.title,
-    fontWeight: 'bold',
-    color: colors.text,
-    textAlign: 'center',
-  },
-
-  description: {
-    fontSize: typography.body,
-    color: colors.text,
-    textAlign: 'center',
-    marginTop: spacing.sm,
-    marginBottom: spacing.lg,
-  },
-
-  label: {
-    fontSize: typography.body,
-    fontWeight: '600',
-    color: colors.text,
-    marginBottom: spacing.sm,
-  },
-
-  input: {
+    maxWidth: 460,
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#D1D5DB',
-    borderRadius: 8,
-    padding: spacing.md,
-    marginBottom: spacing.md,
-    fontSize: typography.body,
+    borderColor: palette.border,
+    borderRadius: 24,
+    padding: 25,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.07,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 3,
+  },
+  eyebrow: { color: palette.primary, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 },
+  title: { color: palette.ink, fontSize: 27, fontWeight: '900', marginTop: 8 },
+  subtitle: { color: palette.muted, fontSize: 15, lineHeight: 22, marginTop: 7, marginBottom: 23 },
+  label: { color: palette.ink, fontSize: 14, fontWeight: '800', marginBottom: 7 },
+  input: {
+    minHeight: 51,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    color: palette.ink,
+    fontSize: 16,
+    marginBottom: 17,
     backgroundColor: '#FFFFFF',
   },
-
-  button: {
-    backgroundColor: colors.primary,
-    padding: spacing.md,
-    borderRadius: 8,
-    alignItems: 'center',
-    marginTop: spacing.md,
+  submit: { marginTop: 3 },
+  errorBox: {
+    backgroundColor: palette.redBg,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 11,
+    padding: 11,
+    marginBottom: 12,
   },
-
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: typography.body,
-    fontWeight: 'bold',
+  errorText: { color: palette.red, fontSize: 14, lineHeight: 20 },
+  help: { color: palette.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 16 },
+  footer: {
+    color: palette.muted,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.1,
+    marginTop: 23,
   },
 });
