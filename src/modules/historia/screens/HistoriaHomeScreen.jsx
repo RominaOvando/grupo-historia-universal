@@ -282,7 +282,9 @@ export function HistoriaHomeScreen({ navigation }) {
               ))
             )}
 
-            <Text style={styles.sectionLabel}>HERRAMIENTAS DE HISTORIA</Text>
+            <View style={{ marginHorizontal: 20 }}>
+              <Text style={styles.sectionLabel}>HERRAMIENTAS DE HISTORIA</Text>
+            </View>
 
             <View style={styles.toolsRow}>
               <PrimaryButton
