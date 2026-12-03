@@ -1,6 +1,5 @@
-
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { clearSession, getSession } from '../services/sessionService';
 import {
   getCursosDocente,
@@ -35,7 +34,12 @@ function displayValue(value, fallback = '—') {
   }
 
   if (Array.isArray(value)) {
-    return value.map((item) => displayValue(item, '')).filter(Boolean).join(', ') || fallback;
+    return (
+      value
+        .map((item) => displayValue(item, ''))
+        .filter(Boolean)
+        .join(', ') || fallback
+    );
   }
 
   if (typeof value === 'object') {
@@ -103,7 +107,19 @@ export default function TeacherDashboardScreen({ navigation }) {
   }, []);
 
   useEffect(() => {
-    load();
+    let active = true;
+
+    // Ejecutamos la carga después de que termine el efecto para evitar
+    // actualizaciones de estado síncronas dentro de useEffect.
+    Promise.resolve().then(() => {
+      if (active) {
+        load();
+      }
+    });
+
+    return () => {
+      active = false;
+    };
   }, [load]);
 
   const openCourse = async (course) => {
@@ -135,9 +151,7 @@ export default function TeacherDashboardScreen({ navigation }) {
     if (!selectedStudent) return;
 
     const studentId =
-      selectedStudent.estudianteId ??
-      selectedStudent.id ??
-      selectedStudent.usuarioId;
+      selectedStudent.estudianteId ?? selectedStudent.id ?? selectedStudent.usuarioId;
 
     const lessonId = getLessonId(lesson);
 
@@ -152,7 +166,11 @@ export default function TeacherDashboardScreen({ navigation }) {
 
     try {
       const result = await getDetalleEstudianteLeccion(studentId, lessonId);
-      setDetail(result);
+
+      // historiaService devuelve body.data, pero aceptamos ambas estructuras
+      // por compatibilidad si el backend cambia el envoltorio de la respuesta.
+      const detailData = result?.data ?? result;
+      setDetail(detailData);
     } catch (err) {
       setError(err.message || 'No se pudieron consultar los resultados.');
     } finally {
@@ -249,10 +267,7 @@ export default function TeacherDashboardScreen({ navigation }) {
               />
 
               <Text style={styles.courseHeading}>
-                {displayValue(
-                  selectedCourse.nombre ?? selectedCourse.titulo,
-                  'Curso seleccionado',
-                )}
+                {displayValue(selectedCourse.nombre ?? selectedCourse.titulo, 'Curso seleccionado')}
               </Text>
             </View>
 
@@ -356,9 +371,7 @@ export default function TeacherDashboardScreen({ navigation }) {
               ))
             )}
 
-            {loading ? (
-              <LoadingState message="Consultando resultados de la lección..." />
-            ) : null}
+            {loading ? <LoadingState message="Consultando resultados de la lección..." /> : null}
 
             {detail && (
               <Panel style={styles.detailPanel}>
@@ -372,9 +385,7 @@ export default function TeacherDashboardScreen({ navigation }) {
 
                 <View style={styles.studentStats}>
                   <View style={styles.stat}>
-                    <Text style={styles.statValue}>
-                      {displayValue(detail.notaVigente)}
-                    </Text>
+                    <Text style={styles.statValue}>{displayValue(detail.notaVigente)}</Text>
                     <Text style={styles.statLabel}>Nota vigente</Text>
                   </View>
 
@@ -402,7 +413,8 @@ export default function TeacherDashboardScreen({ navigation }) {
                   getArray(detail, 'detallePreguntas').map((item, index) => (
                     <View key={item.id ?? index} style={styles.questionDetail}>
                       <Text style={styles.questionText}>
-                        {index + 1}. {displayValue(item.pregunta, 'Pregunta')}
+                        {displayValue(item.orden, String(index + 1))}.{' '}
+                        {displayValue(item.enunciado ?? item.pregunta, 'Pregunta')}
                       </Text>
 
                       <Text
@@ -416,15 +428,25 @@ export default function TeacherDashboardScreen({ navigation }) {
 
                       <Text style={styles.answerText}>
                         Respuesta del estudiante:{' '}
-                        {displayValue(item.respuestaDada, 'Sin respuesta')}
+                        {displayValue(
+                          item.respuestaDadaTexto ?? item.respuestaDada,
+                          'Sin respuesta',
+                        )}
                       </Text>
 
-                      {!item.acerto && (
-                        <Text style={styles.answerText}>
-                          Respuesta correcta:{' '}
-                          {displayValue(item.respuestaCorrecta, 'No disponible')}
+                      <Text style={styles.answerText}>
+                        Respuesta correcta:{' '}
+                        {displayValue(
+                          item.respuestaCorrectaTexto ?? item.respuestaCorrecta,
+                          'No disponible',
+                        )}
+                      </Text>
+
+                      {item.solucionExplicacion ? (
+                        <Text style={styles.answerExplanation}>
+                          Explicación: {displayValue(item.solucionExplicacion)}
                         </Text>
-                      )}
+                      ) : null}
                     </View>
                   ))
                 )}
@@ -439,7 +461,7 @@ export default function TeacherDashboardScreen({ navigation }) {
 
 function PressableStudent({ student, onPress }) {
   return (
-    <View style={styles.studentCard}>
+    <Pressable style={styles.studentCard} onPress={onPress}>
       <View style={styles.studentAvatar}>
         <Text style={styles.avatarText}>
           {displayValue(student.nombreCompleto, 'E').charAt(0).toUpperCase()}
@@ -447,9 +469,7 @@ function PressableStudent({ student, onPress }) {
       </View>
 
       <View style={styles.studentInfo}>
-        <Text style={styles.studentName}>
-          {displayValue(student.nombreCompleto, 'Estudiante')}
-        </Text>
+        <Text style={styles.studentName}>{displayValue(student.nombreCompleto, 'Estudiante')}</Text>
 
         <Text style={styles.studentMeta}>
           {displayValue(student.porcentajeAvance, '0')}% de avance · Promedio{' '}
@@ -457,8 +477,10 @@ function PressableStudent({ student, onPress }) {
         </Text>
       </View>
 
-      <PrimaryButton title="Ver" secondary onPress={onPress} style={styles.viewButton} />
-    </View>
+      <View pointerEvents="none">
+        <PrimaryButton title="Ver" secondary style={styles.viewButton} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -567,4 +589,10 @@ const styles = StyleSheet.create({
   questionText: { color: palette.ink, fontSize: 14, lineHeight: 21, fontWeight: '700' },
   answerState: { fontSize: 12, fontWeight: '900', marginTop: 5 },
   answerText: { color: palette.muted, fontSize: 13, lineHeight: 19, marginTop: 4 },
+  answerExplanation: {
+    color: palette.ink,
+    fontSize: 13,
+    lineHeight: 19,
+    marginTop: 6,
+  },
 });
