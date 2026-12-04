@@ -71,6 +71,15 @@ function getLessonId(lesson) {
   return lesson?.id ?? lesson?.leccionId ?? lesson?._id;
 }
 
+// Identifica cuentas de prueba QA sin afectar nombres normales.
+function isQaStudent(student) {
+  const qaPattern = /(^|[\s._-])qa($|[\s._-])/i;
+
+  const fields = [student?.nombreCompleto, student?.username, student?.email, student?.correo];
+
+  return fields.some((value) => typeof value === 'string' && qaPattern.test(value));
+}
+
 export default function TeacherDashboardScreen({ navigation }) {
   const [user, setUser] = useState(null);
   const [courses, setCourses] = useState([]);
@@ -109,8 +118,6 @@ export default function TeacherDashboardScreen({ navigation }) {
   useEffect(() => {
     let active = true;
 
-    // Ejecutamos la carga después de que termine el efecto para evitar
-    // actualizaciones de estado síncronas dentro de useEffect.
     Promise.resolve().then(() => {
       if (active) {
         load();
@@ -132,7 +139,13 @@ export default function TeacherDashboardScreen({ navigation }) {
 
     try {
       const data = await getEstudiantesCurso(course.id ?? course.cursoId);
-      setStudents(getArray(data, 'estudiantes'));
+
+      // Filtrar las cuentas QA del listado docente.
+      const estudiantesFiltrados = getArray(data, 'estudiantes').filter(
+        (student) => !isQaStudent(student),
+      );
+
+      setStudents(estudiantesFiltrados);
       setSelectedCourse(data?.curso ?? course);
     } catch (err) {
       setError(err.message || 'No se pudieron cargar los estudiantes.');
@@ -167,8 +180,6 @@ export default function TeacherDashboardScreen({ navigation }) {
     try {
       const result = await getDetalleEstudianteLeccion(studentId, lessonId);
 
-      // historiaService devuelve body.data, pero aceptamos ambas estructuras
-      // por compatibilidad si el backend cambia el envoltorio de la respuesta.
       const detailData = result?.data ?? result;
       setDetail(detailData);
     } catch (err) {
@@ -413,7 +424,7 @@ export default function TeacherDashboardScreen({ navigation }) {
                   getArray(detail, 'detallePreguntas').map((item, index) => (
                     <View key={item.id ?? index} style={styles.questionDetail}>
                       <Text style={styles.questionText}>
-                        {displayValue(item.orden, String(index + 1))}.{" "}
+                        {displayValue(item.orden, String(index + 1))}.{' '}
                         {displayValue(item.enunciado ?? item.pregunta, 'Pregunta')}
                       </Text>
 
@@ -428,7 +439,10 @@ export default function TeacherDashboardScreen({ navigation }) {
 
                       <Text style={styles.answerText}>
                         Respuesta del estudiante:{' '}
-                        {displayValue(item.respuestaDadaTexto ?? item.respuestaDada, 'Sin respuesta')}
+                        {displayValue(
+                          item.respuestaDadaTexto ?? item.respuestaDada,
+                          'Sin respuesta',
+                        )}
                       </Text>
 
                       <Text style={styles.answerText}>
