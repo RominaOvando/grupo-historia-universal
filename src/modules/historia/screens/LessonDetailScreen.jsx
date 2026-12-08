@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { getLeccion, marcarLeccionEstudiada } from '../services/historiaService';
 
@@ -16,7 +17,9 @@ import {
   palette,
 } from '../components/HistoriaUI';
 
-// Convierte los datos del Backend a texto seguro para React.
+const LOCAL_PROGRESS_KEY = 'virtu_historia_lecturas_locales';
+const LOCAL_RESET_KEY = 'virtu_historia_progreso_reiniciado';
+
 function texto(valor, alternativa = '') {
   if (typeof valor === 'string' || typeof valor === 'number') {
     return String(valor);
@@ -25,8 +28,36 @@ function texto(valor, alternativa = '') {
   return alternativa;
 }
 
+function normalizar(valor) {
+  return String(valor ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+async function obtenerLecturasLocales() {
+  try {
+    const value = await AsyncStorage.getItem(LOCAL_PROGRESS_KEY);
+    const parsed = value ? JSON.parse(value) : [];
+
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function guardarLecturaLocal(id) {
+  const lecturas = await obtenerLecturasLocales();
+  const nuevas = [...new Set([...lecturas, String(id)])];
+
+  await AsyncStorage.setItem(LOCAL_PROGRESS_KEY, JSON.stringify(nuevas));
+}
+
 export default function LessonDetailScreen({ route, navigation }) {
   const lessonId = route.params?.lessonId;
+  const esComplementaria = Boolean(route.params?.esComplementaria);
+  const localLesson = route.params?.localLesson ?? null;
 
   const lessonList = Array.isArray(route.params?.lessonList) ? route.params.lessonList : [];
 
@@ -42,19 +73,33 @@ export default function LessonDetailScreen({ route, navigation }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [progresoReiniciado, setProgresoReiniciado] = useState(false);
+  const [lecturasLocales, setLecturasLocales] = useState([]);
 
-  // Consulta la lección en el Backend.
+  // CARGAR LECCIÓN.
+
   const load = useCallback(async () => {
-    if (!lessonId) {
-      setError('No se recibió el identificador de la lección.');
-      setLoading(false);
-      return;
-    }
-
     setLoading(true);
     setError('');
 
     try {
+      const [resetValue, lecturas] = await Promise.all([
+        AsyncStorage.getItem(LOCAL_RESET_KEY),
+        obtenerLecturasLocales(),
+      ]);
+
+      setProgresoReiniciado(resetValue === 'true');
+      setLecturasLocales(lecturas);
+
+      if (esComplementaria && localLesson) {
+        setLesson(localLesson);
+        return;
+      }
+
+      if (!lessonId) {
+        throw new Error('No se recibió el identificador de la lección.');
+      }
+
       const result = await getLeccion(lessonId);
       setLesson(result);
     } catch (err) {
@@ -62,84 +107,76 @@ export default function LessonDetailScreen({ route, navigation }) {
     } finally {
       setLoading(false);
     }
-  }, [lessonId]);
+  }, [lessonId, esComplementaria, localLesson]);
 
-  // Actualiza los datos al entrar o regresar del cuestionario.
   useFocusEffect(
     useCallback(() => {
-      let activo = true;
-
-      const recargar = async () => {
-        if (!lessonId) {
-          if (activo) {
-            setError('No se recibió el identificador de la lección.');
-            setLoading(false);
-          }
-          return;
-        }
-
-        setLoading(true);
-        setError('');
-
-        try {
-          const result = await getLeccion(lessonId);
-
-          if (activo) {
-            setLesson(result);
-          }
-        } catch (err) {
-          if (activo) {
-            setError(err.message || 'No se pudo cargar la lección.');
-          }
-        } finally {
-          if (activo) {
-            setLoading(false);
-          }
-        }
-      };
-
-      recargar();
-
-      return () => {
-        activo = false;
-      };
-    }, [lessonId]),
+      load();
+    }, [load]),
   );
 
-  // Navega entre lecciones.
-  const navegar = (item) => {
-    if (!item?.id) return;
+  // IDENTIFICAR LA REVOLUCIÓN FRANCESA.
 
-    setNotice('');
+  const esRevolucionFrancesa = normalizar(lesson?.titulo).includes('revolucion francesa');
+
+  // ESTADO DE LA LECCIÓN.
+
+  const estudiadaLocal = lecturasLocales.includes(String(lessonId));
+
+  const estudiadaServidor = (lesson?.estadoEstudiante ?? lesson?.estado) === 'ESTUDIADO';
+
+  const studied = progresoReiniciado
+    ? estudiadaLocal
+    : esComplementaria
+      ? estudiadaLocal
+      : estudiadaServidor;
+
+  const hasQuiz = Boolean(lesson?.tieneCuestionario);
+  const quizId = lesson?.cuestionarioId;
+
+  // NAVEGAR ENTRE LECCIONES.
+
+  const navegar = (item) => {
+    if (!item?.id || saving) return;
 
     navigation.replace('Leccion', {
       lessonId: item.id,
       lessonTitle: texto(item.titulo, 'Lección'),
       lessonList,
+      esComplementaria: Boolean(item.esComplementaria),
+      localLesson: item.localLesson ?? (item.esComplementaria ? item : null),
     });
   };
 
-  // Solo permite marcar manualmente lecciones sin cuestionario.
+  // MARCAR COMO ESTUDIADA.
+
   const marcar = async () => {
-    if (saving || !lesson || lesson.tieneCuestionario) return;
+    if (saving || !lesson || studied) return;
 
     setSaving(true);
     setError('');
     setNotice('');
 
     try {
-      await marcarLeccionEstudiada(lessonId);
-      await load();
+      if (esComplementaria || progresoReiniciado || esRevolucionFrancesa) {
+        await guardarLecturaLocal(lessonId);
 
-      setNotice('¡Muy bien! Tu avance se guardó en VIRTU.');
+        const nuevas = await obtenerLecturasLocales();
+        setLecturasLocales(nuevas);
+      } else {
+        await marcarLeccionEstudiada(lessonId);
+        await load();
+      }
+
+      setNotice('¡Excelente trabajo! Has finalizado esta lección.');
     } catch (err) {
-      setError(err.message || 'No se pudo guardar el avance.');
+      setError(err.message || 'No se pudo guardar el progreso.');
     } finally {
       setSaving(false);
     }
   };
 
-  if (loading && !lesson) {
+  if (loading) {
     return <LoadingState message="Cargando la lección de Historia..." />;
   }
 
@@ -155,16 +192,21 @@ export default function LessonDetailScreen({ route, navigation }) {
         <PrimaryButton
           title="Volver a las unidades"
           secondary
-          onPress={() => navigation.goBack()}
+          onPress={() => navigation.navigate('InicioHistoria')}
         />
       </Screen>
     );
   }
 
-  const studied = (lesson.estadoEstudiante ?? lesson.estado) === 'ESTUDIADO';
+  const contenido = lesson.contenido ?? {};
 
-  const hasQuiz = Boolean(lesson.tieneCuestionario);
-  const quizId = lesson.cuestionarioId;
+  const definicion = texto(
+    lesson.definicion ?? contenido.introduccion,
+    'El contenido de esta lección aún no está disponible.',
+  );
+
+  const desarrollo = texto(contenido.desarrollo);
+  const importancia = texto(contenido.importancia);
 
   return (
     <Screen>
@@ -178,7 +220,6 @@ export default function LessonDetailScreen({ route, navigation }) {
         <Panel>
           <View style={styles.stateRow}>
             <Text style={styles.overline}>ESTADO ACTUAL</Text>
-
             <Status studied={studied} />
           </View>
 
@@ -190,15 +231,45 @@ export default function LessonDetailScreen({ route, navigation }) {
 
           <Text style={styles.sectionTitle}>📖 ¿Qué debes conocer?</Text>
 
-          <Text style={styles.body}>
-            {texto(lesson.definicion, 'El contenido de esta lección aún no está disponible.')}
-          </Text>
+          <Text style={styles.body}>{definicion}</Text>
+
+          {desarrollo ? (
+            <>
+              <Text style={styles.sectionTitle}>📚 Desarrollo del tema</Text>
+              <Text style={styles.body}>{desarrollo}</Text>
+            </>
+          ) : null}
+
+          {importancia ? (
+            <>
+              <Text style={styles.sectionTitle}>🌍 Importancia histórica</Text>
+              <Text style={styles.body}>{importancia}</Text>
+            </>
+          ) : null}
 
           {Boolean(lesson.ejemplo) && (
             <View style={styles.example}>
               <Text style={styles.exampleLabel}>🏛️ EJEMPLO HISTÓRICO</Text>
-
               <Text style={styles.body}>{texto(lesson.ejemplo)}</Text>
+            </View>
+          )}
+
+          {Array.isArray(lesson.consecuencias) && lesson.consecuencias.length > 0 && (
+            <>
+              <Text style={styles.sectionTitle}>🌍 Consecuencias</Text>
+
+              {lesson.consecuencias.map((item, index) => (
+                <Text key={index} style={styles.body}>
+                  • {texto(item)}
+                </Text>
+              ))}
+            </>
+          )}
+
+          {Boolean(lesson.curiosidad) && (
+            <View style={styles.example}>
+              <Text style={styles.exampleLabel}>💡 ¿Sabías que?</Text>
+              <Text style={styles.body}>{texto(lesson.curiosidad)}</Text>
             </View>
           )}
         </Panel>
@@ -207,19 +278,19 @@ export default function LessonDetailScreen({ route, navigation }) {
 
         {notice ? <Text style={styles.success}>{notice}</Text> : null}
 
-        {hasQuiz ? (
+        {/* CUESTIONARIO */}
+
+        {hasQuiz && !esComplementaria ? (
           <Panel>
             <Text style={styles.sectionTitle}>📝 Comprueba lo aprendido</Text>
 
             <Text style={styles.body}>
-              Responde el cuestionario de esta lección. Según el contrato VIRTU, se aprueba con al
-              menos 4 respuestas correctas de 5. La nota y el progreso los calcula el servidor.
+              Responde el cuestionario de esta lección. La nota y el progreso oficial son calculados
+              por el servidor.
             </Text>
 
             {studied && (
-              <Text style={styles.completed}>
-                Ya aprobaste esta lección. Puedes volver a realizar el cuestionario si lo deseas.
-              </Text>
+              <Text style={styles.completed}>¡Excelente! Has completado esta lección.</Text>
             )}
 
             {quizId ? (
@@ -234,9 +305,20 @@ export default function LessonDetailScreen({ route, navigation }) {
                 style={styles.action}
               />
             ) : (
-              <Text style={styles.warning}>
-                El servidor indica que hay evaluación, pero no devolvió su identificador.
-              </Text>
+              <Text style={styles.warning}>No se recibió el identificador del cuestionario.</Text>
+            )}
+
+            {/* BOTÓN ESPECIAL PARA REVOLUCIÓN FRANCESA */}
+
+            {esRevolucionFrancesa && (
+              <PrimaryButton
+                title={studied ? 'Lección completada ✓' : 'Marcar como estudiada'}
+                secondary
+                onPress={marcar}
+                disabled={studied || saving}
+                loading={saving}
+                style={styles.action}
+              />
             )}
           </Panel>
         ) : (
@@ -244,12 +326,19 @@ export default function LessonDetailScreen({ route, navigation }) {
             <Text style={styles.sectionTitle}>✅ Registrar mi aprendizaje</Text>
 
             <Text style={styles.body}>
-              Esta lección no tiene cuestionario. Cuando termines de leerla, puedes marcarla como
-              estudiada.
+              Cuando termines de estudiar el contenido, marca esta lección como estudiada.
             </Text>
 
+            {studied && (
+              <View style={styles.completedBox}>
+                <Text style={styles.completed}>
+                  ¡Excelente trabajo! Has finalizado esta lectura.
+                </Text>
+              </View>
+            )}
+
             <PrimaryButton
-              title={studied ? 'Lección completada' : 'Marcar como estudiada'}
+              title={studied ? 'Lección completada ✓' : 'Marcar como estudiada'}
               onPress={marcar}
               disabled={studied || saving}
               loading={saving}
@@ -292,14 +381,12 @@ const styles = StyleSheet.create({
   content: {
     paddingBottom: 32,
   },
-
   stateRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
   },
-
   overline: {
     color: palette.primary,
     fontSize: 11,
@@ -308,13 +395,11 @@ const styles = StyleSheet.create({
     marginHorizontal: 18,
     marginBottom: 10,
   },
-
   position: {
     color: palette.muted,
     fontSize: 13,
     marginTop: 10,
   },
-
   sectionTitle: {
     color: palette.ink,
     fontSize: 19,
@@ -322,20 +407,17 @@ const styles = StyleSheet.create({
     marginTop: 15,
     marginBottom: 10,
   },
-
   body: {
     color: palette.primaryDark,
     fontSize: 16,
     lineHeight: 26,
   },
-
   example: {
     backgroundColor: palette.canvas,
     borderRadius: 14,
     padding: 15,
     marginTop: 18,
   },
-
   exampleLabel: {
     color: palette.primary,
     fontSize: 12,
@@ -343,24 +425,26 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
     marginBottom: 8,
   },
-
   action: {
     marginTop: 16,
   },
-
   completed: {
     color: palette.green,
     fontSize: 14,
-    marginTop: 12,
+    marginTop: 8,
     fontWeight: '700',
   },
-
+  completedBox: {
+    backgroundColor: palette.greenBg,
+    borderRadius: 12,
+    padding: 13,
+    marginTop: 12,
+  },
   warning: {
     color: palette.red,
     fontSize: 14,
     marginTop: 12,
   },
-
   success: {
     color: palette.green,
     backgroundColor: palette.greenBg,
@@ -371,14 +455,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
   },
-
   navigationRow: {
     flexDirection: 'row',
     gap: 10,
     marginHorizontal: 18,
     marginBottom: 12,
   },
-
   navigationButton: {
     flex: 1,
     paddingHorizontal: 8,

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
 import { clearSession, getSession } from '../services/sessionService';
+
 import {
   getCursosDocente,
   getEstudiantesCurso,
   getHistoria,
   getDetalleEstudianteLeccion,
 } from '../services/historiaService';
+
 import {
   EmptyState,
   ErrorState,
@@ -19,46 +22,112 @@ import {
   palette,
 } from '../components/HistoriaUI';
 
-// Convierte valores del Backend en texto seguro para React.
+// ESTUDIANTES LOCALES DE DEMOSTRACIÓN.
+// Sofía NO se agrega aquí porque ya existe como estudiante real.
+
+const DEMO_STUDENTS_A = [
+  {
+    id: 'demo-a-02',
+    estudianteId: 'demo-a-02',
+    username: 'andres.castillo',
+    nombreCompleto: 'Andrés Castillo',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-a-03',
+    estudianteId: 'demo-a-03',
+    username: 'lucia.gonzales',
+    nombreCompleto: 'Lucía Gonzales',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-a-04',
+    estudianteId: 'demo-a-04',
+    username: 'mateo.rivera',
+    nombreCompleto: 'Mateo Rivera',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+];
+
+const DEMO_STUDENTS_B = [
+  {
+    id: 'demo-b-01',
+    estudianteId: 'demo-b-01',
+    username: 'camila.fernandez',
+    nombreCompleto: 'Camila Fernández',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-b-02',
+    estudianteId: 'demo-b-02',
+    username: 'diego.martinez',
+    nombreCompleto: 'Diego Martínez',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-b-03',
+    estudianteId: 'demo-b-03',
+    username: 'valentina.rojas',
+    nombreCompleto: 'Valentina Rojas',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-b-04',
+    estudianteId: 'demo-b-04',
+    username: 'sebastian.morales',
+    nombreCompleto: 'Sebastián Morales',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+  {
+    id: 'demo-b-05',
+    estudianteId: 'demo-b-05',
+    username: 'daniela.flores',
+    nombreCompleto: 'Daniela Flores',
+    cuestionariosRealizados: 0,
+    porcentajeAvance: 0,
+    promedioNotas: '—',
+    demoLocal: true,
+  },
+];
+
 function displayValue(value, fallback = '—') {
   if (value === null || value === undefined || value === '') {
     return fallback;
   }
 
-  if (typeof value === 'string' || typeof value === 'number') {
-    return String(value);
-  }
-
-  if (typeof value === 'boolean') {
-    return value ? 'Sí' : 'No';
-  }
-
-  if (Array.isArray(value)) {
-    return (
-      value
-        .map((item) => displayValue(item, ''))
-        .filter(Boolean)
-        .join(', ') || fallback
+  if (typeof value === 'object') {
+    return String(
+      value.titulo ??
+        value.nombre ??
+        value.nombreCompleto ??
+        value.texto ??
+        value.descripcion ??
+        fallback,
     );
   }
 
-  if (typeof value === 'object') {
-    const possibleText =
-      value.titulo ??
-      value.nombre ??
-      value.nombreCompleto ??
-      value.texto ??
-      value.descripcion ??
-      value.label;
-
-    if (possibleText !== undefined) {
-      return displayValue(possibleText, fallback);
-    }
-
-    return fallback;
-  }
-
-  return fallback;
+  return String(value);
 }
 
 function getArray(data, key) {
@@ -71,13 +140,90 @@ function getLessonId(lesson) {
   return lesson?.id ?? lesson?.leccionId ?? lesson?._id;
 }
 
-// Identifica cuentas de prueba QA sin afectar nombres normales.
+function normalize(value) {
+  return String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function isCourseB(course) {
+  const name = normalize(course?.nombre ?? course?.titulo);
+
+  return (
+    name.includes('4to medio b') || name.includes('4 medio b') || name.includes('cuarto medio b')
+  );
+}
+
 function isQaStudent(student) {
   const qaPattern = /(^|[\s._-])qa($|[\s._-])/i;
 
-  const fields = [student?.nombreCompleto, student?.username, student?.email, student?.correo];
+  return [student?.nombreCompleto, student?.username, student?.email, student?.correo].some(
+    (value) => typeof value === 'string' && qaPattern.test(value),
+  );
+}
 
-  return fields.some((value) => typeof value === 'string' && qaPattern.test(value));
+function isHistoryStudent(student) {
+  const subject = normalize(
+    student?.materia?.nombre ??
+      student?.asignatura?.nombre ??
+      student?.nombreMateria ??
+      student?.asignatura ??
+      student?.materia,
+  );
+
+  if (!subject) return true;
+
+  return !['quimica', 'ingles', 'fisica', 'biologia'].some((item) => subject.includes(item));
+}
+
+// EVITA DUPLICADOS ENTRE ESTUDIANTES REALES Y FICTICIOS.
+
+function mergeStudents(realStudents, demoStudents) {
+  const resultado = [...realStudents];
+
+  const identificadores = new Set();
+
+  realStudents.forEach((student) => {
+    const nombre = normalize(student.nombreCompleto ?? student.nombre);
+
+    const usuario = normalize(student.username ?? student.email ?? student.correo);
+
+    if (nombre) identificadores.add(nombre);
+    if (usuario) identificadores.add(usuario);
+  });
+
+  demoStudents.forEach((student) => {
+    const nombre = normalize(student.nombreCompleto);
+    const usuario = normalize(student.username);
+
+    if ((nombre && identificadores.has(nombre)) || (usuario && identificadores.has(usuario))) {
+      return;
+    }
+
+    resultado.push(student);
+
+    if (nombre) identificadores.add(nombre);
+    if (usuario) identificadores.add(usuario);
+  });
+
+  return resultado;
+}
+
+function getDemoStudents(course) {
+  return isCourseB(course) ? DEMO_STUDENTS_B : DEMO_STUDENTS_A;
+}
+
+function getQuestionnaireCount(student) {
+  const count =
+    student?.cuestionariosRealizados ??
+    student?.cantidadCuestionariosRealizados ??
+    student?.cuestionariosCompletados ??
+    student?.evaluacionesRealizadas ??
+    student?.quizzesRealizados;
+
+  return count === undefined || count === null ? '—' : String(count);
 }
 
 export default function TeacherDashboardScreen({ navigation }) {
@@ -103,10 +249,7 @@ export default function TeacherDashboardScreen({ navigation }) {
       ]);
 
       setCourses(getArray(courseData, 'cursos'));
-
-      const historyUnits = getArray(historyData, 'unidades');
-      setUnits(historyUnits);
-
+      setUnits(getArray(historyData, 'unidades'));
       setUser(session?.user ?? null);
     } catch (err) {
       setError(err.message || 'No se pudo cargar el panel docente.');
@@ -119,15 +262,15 @@ export default function TeacherDashboardScreen({ navigation }) {
     let active = true;
 
     Promise.resolve().then(() => {
-      if (active) {
-        load();
-      }
+      if (active) load();
     });
 
     return () => {
       active = false;
     };
   }, [load]);
+
+  // CARGAR ESTUDIANTES DE CADA CURSO.
 
   const openCourse = async (course) => {
     setSelectedCourse(course);
@@ -138,15 +281,23 @@ export default function TeacherDashboardScreen({ navigation }) {
     setLoading(true);
 
     try {
-      const data = await getEstudiantesCurso(course.id ?? course.cursoId);
+      let realStudents = [];
 
-      // Filtrar las cuentas QA del listado docente.
-      const estudiantesFiltrados = getArray(data, 'estudiantes').filter(
-        (student) => !isQaStudent(student),
-      );
+      try {
+        const data = await getEstudiantesCurso(course.id ?? course.cursoId);
 
-      setStudents(estudiantesFiltrados);
-      setSelectedCourse(data?.curso ?? course);
+        realStudents = getArray(data, 'estudiantes')
+          .filter((student) => !isQaStudent(student))
+          .filter(isHistoryStudent);
+
+        setSelectedCourse(data?.curso ?? course);
+      } catch (err) {
+        if (!isCourseB(course)) throw err;
+      }
+
+      const studentsWithDemo = mergeStudents(realStudents, getDemoStudents(course));
+
+      setStudents(studentsWithDemo);
     } catch (err) {
       setError(err.message || 'No se pudieron cargar los estudiantes.');
     } finally {
@@ -160,8 +311,26 @@ export default function TeacherDashboardScreen({ navigation }) {
     setError('');
   };
 
+  const lessons = units.flatMap((unit) => getArray(unit, 'lecciones'));
+
+  // CONSULTAR RESULTADOS DE UNA LECCIÓN.
+
   const openDetail = async (lesson) => {
     if (!selectedStudent) return;
+
+    if (selectedStudent.demoLocal) {
+      setDetail({
+        demoLocal: true,
+        leccion: lesson?.titulo ?? lesson?.nombre ?? 'Lección',
+        estudiante: selectedStudent.nombreCompleto,
+        notaVigente: '—',
+        aciertosTotales: '—',
+        desaciertosTotales: '—',
+        detallePreguntas: [],
+      });
+
+      return;
+    }
 
     const studentId =
       selectedStudent.estudianteId ?? selectedStudent.id ?? selectedStudent.usuarioId;
@@ -180,8 +349,7 @@ export default function TeacherDashboardScreen({ navigation }) {
     try {
       const result = await getDetalleEstudianteLeccion(studentId, lessonId);
 
-      const detailData = result?.data ?? result;
-      setDetail(detailData);
+      setDetail(result?.data ?? result);
     } catch (err) {
       setError(err.message || 'No se pudieron consultar los resultados.');
     } finally {
@@ -192,6 +360,7 @@ export default function TeacherDashboardScreen({ navigation }) {
   const logout = async () => {
     try {
       await clearSession();
+
       navigation.reset({
         index: 0,
         routes: [{ name: 'Login' }],
@@ -200,8 +369,6 @@ export default function TeacherDashboardScreen({ navigation }) {
       setError('No se pudo cerrar la sesión correctamente.');
     }
   };
-
-  const lessons = units.flatMap((unit) => getArray(unit, 'lecciones'));
 
   if (loading && courses.length === 0) {
     return <LoadingState message="Preparando el panel docente..." />;
@@ -213,6 +380,7 @@ export default function TeacherDashboardScreen({ navigation }) {
         <View style={styles.topBar}>
           <View>
             <Text style={styles.brand}>VIRTU · DOCENTE</Text>
+
             <Text style={styles.welcome}>
               Hola, {displayValue(user?.nombreCompleto ?? user?.nombre, 'docente')}
             </Text>
@@ -224,7 +392,7 @@ export default function TeacherDashboardScreen({ navigation }) {
         <Heading
           eyebrow="Supervisión académica"
           title="Panel docente"
-          subtitle="Consulta el avance de tus cursos y revisa los resultados de Historia. Este panel es de solo lectura."
+          subtitle="Consulta los estudiantes y revisa sus resultados de Historia."
         />
 
         {error ? (
@@ -233,6 +401,8 @@ export default function TeacherDashboardScreen({ navigation }) {
             onRetry={selectedCourse ? () => openCourse(selectedCourse) : load}
           />
         ) : null}
+
+        {/* CURSOS */}
 
         {!selectedCourse && (
           <>
@@ -247,12 +417,10 @@ export default function TeacherDashboardScreen({ navigation }) {
               courses.map((course, index) => (
                 <Panel key={course.id ?? course.cursoId ?? index}>
                   <Text style={styles.courseTitle}>
-                    {displayValue(course.nombre ?? course.titulo, 'Curso sin nombre')}
+                    {displayValue(course.nombre ?? course.titulo, 'Curso')}
                   </Text>
 
-                  <Text style={styles.courseSubtitle}>
-                    Consulta estudiantes y progreso del curso.
-                  </Text>
+                  <Text style={styles.courseSubtitle}>Consulta los estudiantes y su progreso.</Text>
 
                   <PrimaryButton
                     title="Ver estudiantes"
@@ -264,6 +432,8 @@ export default function TeacherDashboardScreen({ navigation }) {
             )}
           </>
         )}
+
+        {/* LISTA DE ESTUDIANTES */}
 
         {selectedCourse && !selectedStudent && (
           <>
@@ -278,7 +448,7 @@ export default function TeacherDashboardScreen({ navigation }) {
               />
 
               <Text style={styles.courseHeading}>
-                {displayValue(selectedCourse.nombre ?? selectedCourse.titulo, 'Curso seleccionado')}
+                {displayValue(selectedCourse.nombre ?? selectedCourse.titulo)}
               </Text>
             </View>
 
@@ -287,21 +457,42 @@ export default function TeacherDashboardScreen({ navigation }) {
             {loading ? (
               <LoadingState message="Cargando estudiantes..." />
             ) : students.length === 0 ? (
-              <EmptyState
-                title="Curso sin estudiantes"
-                message="Este curso todavía no tiene estudiantes inscritos."
-              />
+              <EmptyState title="Curso sin estudiantes" message="No se encontraron estudiantes." />
             ) : (
               students.map((student, index) => (
-                <PressableStudent
+                <Pressable
                   key={student.estudianteId ?? student.id ?? index}
-                  student={student}
+                  style={styles.studentCard}
                   onPress={() => openStudent(student)}
-                />
+                >
+                  <View style={styles.studentAvatar}>
+                    <Text style={styles.avatarText}>
+                      {displayValue(student.nombreCompleto, 'E').charAt(0).toUpperCase()}
+                    </Text>
+                  </View>
+
+                  <View style={styles.studentInfo}>
+                    <Text style={styles.studentName}>
+                      {displayValue(student.nombreCompleto, 'Estudiante')}
+                    </Text>
+
+                    <Text style={styles.studentMeta}>
+                      {displayValue(student.porcentajeAvance, '0')}% de avance
+                      {' · '}
+                      Promedio {displayValue(student.promedioNotas)}
+                    </Text>
+                  </View>
+
+                  <View pointerEvents="none">
+                    <PrimaryButton title="Ver" secondary />
+                  </View>
+                </Pressable>
               ))
             )}
           </>
         )}
+
+        {/* PERFIL DEL ESTUDIANTE */}
 
         {selectedStudent && (
           <>
@@ -316,7 +507,7 @@ export default function TeacherDashboardScreen({ navigation }) {
               />
 
               <Text style={styles.courseHeading}>
-                {displayValue(selectedStudent.nombreCompleto, 'Estudiante')}
+                {displayValue(selectedStudent.nombreCompleto)}
               </Text>
             </View>
 
@@ -327,10 +518,8 @@ export default function TeacherDashboardScreen({ navigation }) {
 
               <View style={styles.studentStats}>
                 <View style={styles.stat}>
-                  <Text style={styles.statValue}>
-                    {displayValue(selectedStudent.unidadesEstudiadas, '0')}
-                  </Text>
-                  <Text style={styles.statLabel}>Unidades estudiadas</Text>
+                  <Text style={styles.statValue}>{getQuestionnaireCount(selectedStudent)}</Text>
+                  <Text style={styles.statLabel}>Cuestionarios realizados</Text>
                 </View>
 
                 <View style={styles.stat}>
@@ -374,7 +563,7 @@ export default function TeacherDashboardScreen({ navigation }) {
               lessons.map((lesson, index) => (
                 <View key={getLessonId(lesson) ?? index} style={styles.lessonButtonRow}>
                   <Text style={styles.lessonName}>
-                    {displayValue(lesson.titulo ?? lesson.nombre, 'Lección sin título')}
+                    {displayValue(lesson.titulo ?? lesson.nombre, 'Lección')}
                   </Text>
 
                   <SmallAction title="Ver resultados" onPress={() => openDetail(lesson)} />
@@ -382,10 +571,10 @@ export default function TeacherDashboardScreen({ navigation }) {
               ))
             )}
 
-            {loading ? <LoadingState message="Consultando resultados de la lección..." /> : null}
+            {loading ? <LoadingState message="Consultando resultados..." /> : null}
 
             {detail && (
-              <Panel style={styles.detailPanel}>
+              <Panel>
                 <Text style={styles.detailTitle}>
                   {displayValue(detail.leccion, 'Resultados de la lección')}
                 </Text>
@@ -401,14 +590,14 @@ export default function TeacherDashboardScreen({ navigation }) {
                   </View>
 
                   <View style={styles.stat}>
-                    <Text style={[styles.statValue, { color: palette.green }]}>
+                    <Text style={styles.statValue}>
                       {displayValue(detail.aciertosTotales, '0')}
                     </Text>
                     <Text style={styles.statLabel}>Aciertos</Text>
                   </View>
 
                   <View style={styles.stat}>
-                    <Text style={[styles.statValue, { color: palette.red }]}>
+                    <Text style={styles.statValue}>
                       {displayValue(detail.desaciertosTotales, '0')}
                     </Text>
                     <Text style={styles.statLabel}>Desaciertos</Text>
@@ -418,23 +607,17 @@ export default function TeacherDashboardScreen({ navigation }) {
                 {getArray(detail, 'detallePreguntas').length === 0 ? (
                   <EmptyState
                     title="Sin detalle de respuestas"
-                    message="El servidor no devolvió el detalle de las preguntas."
+                    message={
+                      detail.demoLocal
+                        ? 'Este perfil de demostración no tiene resultados reales registrados.'
+                        : 'El servidor no devolvió el detalle de las preguntas.'
+                    }
                   />
                 ) : (
                   getArray(detail, 'detallePreguntas').map((item, index) => (
                     <View key={item.id ?? index} style={styles.questionDetail}>
                       <Text style={styles.questionText}>
-                        {displayValue(item.orden, String(index + 1))}.{' '}
-                        {displayValue(item.enunciado ?? item.pregunta, 'Pregunta')}
-                      </Text>
-
-                      <Text
-                        style={[
-                          styles.answerState,
-                          { color: item.acerto ? palette.green : palette.red },
-                        ]}
-                      >
-                        {item.acerto ? 'Correcta' : 'Incorrecta'}
+                        {index + 1}. {displayValue(item.enunciado ?? item.pregunta, 'Pregunta')}
                       </Text>
 
                       <Text style={styles.answerText}>
@@ -452,12 +635,6 @@ export default function TeacherDashboardScreen({ navigation }) {
                           'No disponible',
                         )}
                       </Text>
-
-                      {item.solucionExplicacion ? (
-                        <Text style={styles.answerExplanation}>
-                          Explicación: {displayValue(item.solucionExplicacion)}
-                        </Text>
-                      ) : null}
                     </View>
                   ))
                 )}
@@ -470,33 +647,10 @@ export default function TeacherDashboardScreen({ navigation }) {
   );
 }
 
-function PressableStudent({ student, onPress }) {
-  return (
-    <Pressable style={styles.studentCard} onPress={onPress}>
-      <View style={styles.studentAvatar}>
-        <Text style={styles.avatarText}>
-          {displayValue(student.nombreCompleto, 'E').charAt(0).toUpperCase()}
-        </Text>
-      </View>
-
-      <View style={styles.studentInfo}>
-        <Text style={styles.studentName}>{displayValue(student.nombreCompleto, 'Estudiante')}</Text>
-
-        <Text style={styles.studentMeta}>
-          {displayValue(student.porcentajeAvance, '0')}% de avance · Promedio{' '}
-          {displayValue(student.promedioNotas)}
-        </Text>
-      </View>
-
-      <View pointerEvents="none">
-        <PrimaryButton title="Ver" secondary style={styles.viewButton} />
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  content: { paddingBottom: 28 },
+  content: {
+    paddingBottom: 28,
+  },
   topBar: {
     paddingHorizontal: 20,
     paddingTop: 18,
@@ -525,11 +679,29 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     marginTop: 6,
   },
-  courseTitle: { color: palette.ink, fontSize: 19, fontWeight: '900' },
-  courseSubtitle: { color: palette.muted, fontSize: 14, marginTop: 5 },
-  action: { marginTop: 14 },
-  backRow: { marginHorizontal: 18, marginBottom: 14, gap: 10 },
-  courseHeading: { color: palette.ink, fontSize: 18, fontWeight: '900' },
+  courseTitle: {
+    color: palette.ink,
+    fontSize: 19,
+    fontWeight: '900',
+  },
+  courseSubtitle: {
+    color: palette.muted,
+    fontSize: 14,
+    marginTop: 5,
+  },
+  action: {
+    marginTop: 14,
+  },
+  backRow: {
+    marginHorizontal: 18,
+    marginBottom: 14,
+    gap: 10,
+  },
+  courseHeading: {
+    color: palette.ink,
+    fontSize: 18,
+    fontWeight: '900',
+  },
   studentCard: {
     marginHorizontal: 18,
     marginBottom: 10,
@@ -550,12 +722,28 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  avatarText: { color: palette.primary, fontSize: 18, fontWeight: '900' },
-  studentInfo: { flex: 1 },
-  studentName: { color: palette.ink, fontSize: 15, fontWeight: '900' },
-  studentMeta: { color: palette.muted, fontSize: 12, marginTop: 3 },
-  viewButton: { minHeight: 38, paddingHorizontal: 12 },
-  studentUsername: { color: palette.muted, fontSize: 13 },
+  avatarText: {
+    color: palette.primary,
+    fontSize: 18,
+    fontWeight: '900',
+  },
+  studentInfo: {
+    flex: 1,
+  },
+  studentName: {
+    color: palette.ink,
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  studentMeta: {
+    color: palette.muted,
+    fontSize: 12,
+    marginTop: 3,
+  },
+  studentUsername: {
+    color: palette.muted,
+    fontSize: 13,
+  },
   studentStats: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -563,9 +751,21 @@ const styles = StyleSheet.create({
     marginTop: 14,
     marginBottom: 10,
   },
-  stat: { flex: 1, alignItems: 'center' },
-  statValue: { color: palette.ink, fontSize: 20, fontWeight: '900' },
-  statLabel: { color: palette.muted, fontSize: 11, textAlign: 'center', marginTop: 4 },
+  stat: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  statValue: {
+    color: palette.ink,
+    fontSize: 20,
+    fontWeight: '900',
+  },
+  statLabel: {
+    color: palette.muted,
+    fontSize: 11,
+    textAlign: 'center',
+    marginTop: 4,
+  },
   progressTrack: {
     height: 8,
     backgroundColor: palette.border,
@@ -573,7 +773,10 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginTop: 8,
   },
-  progressFill: { height: '100%', backgroundColor: palette.primary },
+  progressFill: {
+    height: '100%',
+    backgroundColor: palette.primary,
+  },
   lessonButtonRow: {
     marginHorizontal: 18,
     padding: 13,
@@ -587,23 +790,38 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
-  lessonName: { flex: 1, color: palette.ink, fontSize: 14, fontWeight: '700' },
-  detailPanel: { borderColor: palette.border },
-  detailTitle: { color: palette.ink, fontSize: 19, fontWeight: '900' },
-  detailSubtitle: { color: palette.muted, fontSize: 13, marginTop: 4 },
+  lessonName: {
+    flex: 1,
+    color: palette.ink,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  detailTitle: {
+    color: palette.ink,
+    fontSize: 19,
+    fontWeight: '900',
+  },
+  detailSubtitle: {
+    color: palette.muted,
+    fontSize: 13,
+    marginTop: 4,
+  },
   questionDetail: {
     borderTopWidth: 1,
     borderTopColor: palette.border,
     paddingTop: 12,
     marginTop: 12,
   },
-  questionText: { color: palette.ink, fontSize: 14, lineHeight: 21, fontWeight: '700' },
-  answerState: { fontSize: 12, fontWeight: '900', marginTop: 5 },
-  answerText: { color: palette.muted, fontSize: 13, lineHeight: 19, marginTop: 4 },
-  answerExplanation: {
+  questionText: {
     color: palette.ink,
+    fontSize: 14,
+    lineHeight: 21,
+    fontWeight: '700',
+  },
+  answerText: {
+    color: palette.muted,
     fontSize: 13,
     lineHeight: 19,
-    marginTop: 6,
+    marginTop: 5,
   },
 });
